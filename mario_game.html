@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mario Style Game</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #87CEEB;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #87CEEB 0%, #7EC0EE 50%, #98FB98 100%);
+        }
+        .ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 18px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        .controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            color: white;
+            font-size: 14px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="1200" height="600"></canvas>
+    <div class="ui">
+        <div>Score: <span id="score">0</span></div>
+        <div>Lives: <span id="lives">3</span></div>
+    </div>
+    <div class="controls">
+        WASD/Arrow Keys: Move<br>
+        Space: Jump<br>
+        X: Shoot (when powered up)
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game state
+        let score = 0;
+        let lives = 3;
+        let gameRunning = true;
+        let camera = { x: 0, y: 0 };
+        let gameWon = false;
+        let walkingToCastle = false;
+        let cloudOffset = 0;
+
+        // Background elements
+        const mountains = [];
+        const trees = [];
+        const clouds = [];
+
+        // Input handling
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+
+        // Player object
+        const player = {
+            x: 100,
+            y: 400,
+            width: 48,
+            height: 48,
+            vx: 0,
+            vy: 0,
+            onGround: false,
+            powered: false,
+            shootCooldown: 0
+        };
+
+        // Game objects arrays
+        const platforms = [];
+        const enemies = [];
+        const coins = [];
+        const pipes = [];
+        const questionBlocks = [];
+        const mushrooms = [];
+        const bullets = [];
+        const particles = [];
+
+        // Create level
+        function createLevel() {
+            // Background mountains
+            for (let i = 0; i < 8; i++) {
+                mountains.push({
+                    x: i * 400 + Math.random() * 100,
+                    y: 400 + Math.random() * 50,
+                    width: 200 + Math.random() * 100,
+                    height: 150 + Math.random() * 50
+                });
+            }
+
+            // Background trees
+            for (let i = 0; i < 20; i++) {
+                trees.push({
+                    x: i * 150 + Math.random() * 50,
+                    y: 480 + Math.random() * 30,
+                    width: 40,
+                    height: 80
+                });
+            }
+
+            // Clouds
+            for (let i = 0; i < 15; i++) {
+                clouds.push({
+                    x: i * 200 + Math.random() * 100,
+                    y: 50 + Math.random() * 150,
+                    width: 80 + Math.random() * 40,
+                    height: 40 + Math.random() * 20,
+                    speed: 0.2 + Math.random() * 0.3
+                });
+            }
+
+            // Ground platforms
+            for (let i = 0; i < 50; i++) {
+                platforms.push({ x: i * 60, y: 550, width: 60, height: 50, type: 'ground' });
+            }
+
+            // Floating platforms
+            platforms.push({ x: 300, y: 450, width: 120, height: 20, type: 'platform' });
+            platforms.push({ x: 600, y: 400, width: 120, height: 20, type: 'platform' });
+            platforms.push({ x: 900, y: 350, width: 120, height: 20, type: 'platform' });
+            platforms.push({ x: 1200, y: 300, width: 120, height: 20, type: 'platform' });
+            platforms.push({ x: 1500, y: 400, width: 120, height: 20, type: 'platform' });
+            platforms.push({ x: 1800, y: 450, width: 120, height: 20, type: 'platform' });
+            platforms.push({ x: 2100, y: 350, width: 120, height: 20, type: 'platform' });
+
+            // Water pipes (can walk on top)
+            pipes.push({ x: 500, y: 470, width: 60, height: 80 });
+            pipes.push({ x: 800, y: 470, width: 60, height: 80 });
+            pipes.push({ x: 1400, y: 470, width: 60, height: 80 });
+            pipes.push({ x: 2000, y: 470, width: 60, height: 80 });
+
+            // Only 2 question blocks
+            questionBlocks.push({ x: 650, y: 360, width: 30, height: 30, active: true });
+            questionBlocks.push({ x: 1250, y: 260, width: 30, height: 30, active: true });
+
+            // Goal flag
+            platforms.push({ x: 2800, y: 350, width: 20, height: 200, type: 'goal' });
+            
+            // Castle at the end
+            platforms.push({ x: 2900, y: 400, width: 200, height: 150, type: 'castle' });
+
+            // Enemies
+            for (let i = 0; i < 15; i++) {
+                enemies.push({
+                    x: 400 + i * 200,
+                    y: 518,
+                    width: 32,
+                    height: 32,
+                    vx: Math.random() > 0.5 ? 1 : -1,
+                    alive: true
+                });
+            }
+
+            // Coins
+            for (let i = 0; i < 25; i++) {
+                coins.push({
+                    x: 200 + Math.random() * 2400,
+                    y: 300 + Math.random() * 200,
+                    width: 20,
+                    height: 20,
+                    collected: false,
+                    animFrame: 0
+                });
+            }
+        }
+
+        // Collision detection
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        // Update player
+        function updatePlayer() {
+            if (walkingToCastle) {
+                player.vx = 2; // Walk slowly to castle
+                player.x += player.vx;
+                
+                // Check if reached castle
+                if (player.x > 2900) {
+                    setTimeout(() => {
+                        alert('Congratulations! You saved the princess!');
+                        resetGame();
+                    }, 1000);
+                    return;
+                }
+            } else {
+                // Normal input handling
+                if (keys['a'] || keys['arrowleft']) {
+                    player.vx = -5;
+                } else if (keys['d'] || keys['arrowright']) {
+                    player.vx = 5;
+                } else {
+                    player.vx *= 0.8;
+                }
+
+                if ((keys['w'] || keys['arrowup'] || keys[' ']) && player.onGround) {
+                    player.vy = -15;
+                    player.onGround = false;
+                }
+
+                if (keys['x'] && player.powered && player.shootCooldown <= 0) {
+                    bullets.push({
+                        x: player.x + player.width,
+                        y: player.y + player.height / 2,
+                        vx: 8,
+                        width: 8,
+                        height: 4
+                    });
+                    player.shootCooldown = 15;
+                }
+            }
+
+            if (player.shootCooldown > 0) player.shootCooldown--;
+
+            // Physics
+            player.vy += 0.8; // gravity
+            if (!walkingToCastle) {
+                player.x += player.vx;
+            }
+            player.y += player.vy;
+
+            // Platform collision (including pipe tops)
+            player.onGround = false;
+            for (let platform of platforms) {
+                if (checkCollision(player, platform)) {
+                    if (platform.type === 'goal') {
+                        walkingToCastle = true;
+                        return;
+                    }
+
+                    if (player.vy > 0 && player.y < platform.y) {
+                        player.y = platform.y - player.height;
+                        player.vy = 0;
+                        player.onGround = true;
+                    }
+                }
+            }
+
+            // Pipe collision (can walk on top)
+            for (let pipe of pipes) {
+                if (checkCollision(player, pipe)) {
+                    if (player.vy > 0 && player.y < pipe.y) {
+                        player.y = pipe.y - player.height;
+                        player.vy = 0;
+                        player.onGround = true;
+                    }
+                }
+            }
+
+            // Keep player in bounds
+            if (player.y > canvas.height) {
+                lives--;
+                if (lives <= 0) {
+                    alert('Game Over!');
+                    resetGame();
+                } else {
+                    player.x = 100;
+                    player.y = 400;
+                    player.vx = 0;
+                    player.vy = 0;
+                }
+            }
+
+            // Camera follow (unless walking to castle)
+            if (!walkingToCastle) {
+                camera.x = player.x - canvas.width / 2;
+            }
+            camera.y = Math.max(0, player.y - canvas.height / 2);
+
+            // Question block collision
+            for (let block of questionBlocks) {
+                if (block.active && checkCollision(player, block)) {
+                    if (player.vy > 0 && player.y < block.y) {
+                        player.y = block.y - player.height;
+                        player.vy = 0;
+                        player.onGround = true;
+                    } else if (player.vy < 0 && player.y > block.y) {
+                        mushrooms.push({
+                            x: block.x,
+                            y: block.y - 32,
+                            width: 32,
+                            height: 32,
+                            vx: 2
+                        });
+                        block.active = false;
+                        score += 100;
+                    }
+                }
+            }
+
+            // Mushroom collection
+            for (let i = mushrooms.length - 1; i >= 0; i--) {
+                let mushroom = mushrooms[i];
+                if (checkCollision(player, mushroom)) {
+                    player.powered = true;
+                    player.width = 64;
+                    player.height = 64;
+                    mushrooms.splice(i, 1);
+                    score += 200;
+                    
+                    // Particle effect
+                    for (let j = 0; j < 10; j++) {
+                        particles.push({
+                            x: mushroom.x + mushroom.width/2,
+                            y: mushroom.y + mushroom.height/2,
+                            vx: (Math.random() - 0.5) * 6,
+                            vy: (Math.random() - 0.5) * 6,
+                            life: 30,
+                            color: '#ff0'
+                        });
+                    }
+                }
+            }
+
+            // Coin collection
+            for (let coin of coins) {
+                if (!coin.collected && checkCollision(player, coin)) {
+                    coin.collected = true;
+                    score += 50;
+                    
+                    // Particle effect
+                    for (let j = 0; j < 5; j++) {
+                        particles.push({
+                            x: coin.x + coin.width/2,
+                            y: coin.y + coin.height/2,
+                            vx: (Math.random() - 0.5) * 4,
+                            vy: -Math.random() * 4,
+                            life: 20,
+                            color: '#ffd700'
+                        });
+                    }
+                }
+            }
+
+            // Enemy collision
+            for (let enemy of enemies) {
+                if (enemy.alive && checkCollision(player, enemy)) {
+                    if (player.vy > 0 && player.y < enemy.y) {
+                        enemy.alive = false;
+                        player.vy = -10;
+                        score += 100;
+                        
+                        // Particle effect
+                        for (let j = 0; j < 8; j++) {
+                            particles.push({
+                                x: enemy.x + enemy.width/2,
+                                y: enemy.y + enemy.height/2,
+                                vx: (Math.random() - 0.5) * 8,
+                                vy: -Math.random() * 6,
+                                life: 25,
+                                color: '#ff0000'
+                            });
+                        }
+                    } else {
+                        if (player.powered) {
+                            player.powered = false;
+                            player.width = 48;
+                            player.height = 48;
+                        } else {
+                            lives--;
+                            if (lives <= 0) {
+                                alert('Game Over!');
+                                resetGame();
+                            } else {
+                                player.x = 100;
+                                player.y = 400;
+                                player.vx = 0;
+                                player.vy = 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Update enemies
+        function updateEnemies() {
+            for (let enemy of enemies) {
+                if (!enemy.alive) continue;
+
+                enemy.x += enemy.vx;
+
+                // Check platform collision and turn around
+                let onPlatform = false;
+                for (let platform of platforms) {
+                    if (checkCollision(enemy, platform)) {
+                        if (enemy.y < platform.y) {
+                            enemy.y = platform.y - enemy.height;
+                            onPlatform = true;
+                        }
+                    }
+                }
+
+                // Turn around at platform edges or walls
+                let futureX = enemy.x + enemy.vx * 10;
+                let onFuturePlatform = false;
+                for (let platform of platforms) {
+                    if (futureX < platform.x + platform.width &&
+                        futureX + enemy.width > platform.x &&
+                        enemy.y + enemy.height >= platform.y &&
+                        enemy.y + enemy.height <= platform.y + platform.height) {
+                        onFuturePlatform = true;
+                        break;
+                    }
+                }
+
+                if (!onFuturePlatform && onPlatform) {
+                    enemy.vx *= -1;
+                }
+            }
+        }
+
+        // Update mushrooms
+        function updateMushrooms() {
+            for (let mushroom of mushrooms) {
+                mushroom.x += mushroom.vx;
+                
+                // Simple platform collision for mushrooms
+                for (let platform of platforms) {
+                    if (checkCollision(mushroom, platform)) {
+                        if (mushroom.y < platform.y) {
+                            mushroom.y = platform.y - mushroom.height;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Update bullets
+        function updateBullets() {
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                let bullet = bullets[i];
+                bullet.x += bullet.vx;
+
+                // Remove bullets that are off screen
+                if (bullet.x > camera.x + canvas.width + 100) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                // Check bullet-enemy collision
+                for (let enemy of enemies) {
+                    if (enemy.alive && checkCollision(bullet, enemy)) {
+                        enemy.alive = false;
+                        bullets.splice(i, 1);
+                        score += 150;
+                        
+                        // Particle effect
+                        for (let j = 0; j < 6; j++) {
+                            particles.push({
+                                x: enemy.x + enemy.width/2,
+                                y: enemy.y + enemy.height/2,
+                                vx: (Math.random() - 0.5) * 6,
+                                vy: -Math.random() * 4,
+                                life: 20,
+                                color: '#ff4444'
+                            });
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Update particles
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let particle = particles[i];
+                particle.x += particle.vx;
+                particle.y += particle.vy;
+                particle.life--;
+                
+                if (particle.life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // Update coins animation
+        function updateCoins() {
+            for (let coin of coins) {
+                coin.animFrame = (coin.animFrame + 0.2) % (Math.PI * 2);
+            }
+        }
+
+        // Draw functions
+        function drawPlayer() {
+            const px = player.x - camera.x;
+            const py = player.y - camera.y;
+            const pw = player.width;
+            const ph = player.height;
+            
+            // Body (red torso)
+            ctx.fillStyle = '#CC0000';
+            ctx.fillRect(px + pw * 0.2, py + ph * 0.3, pw * 0.6, ph * 0.5);
+            
+            // Arms (red)
+            ctx.fillStyle = '#CC0000';
+            ctx.fillRect(px, py + ph * 0.3, pw * 0.2, ph * 0.4); // left arm
+            ctx.fillRect(px + pw * 0.8, py + ph * 0.3, pw * 0.2, ph * 0.4); // right arm
+            
+            // Legs (red)
+            ctx.fillStyle = '#CC0000';
+            ctx.fillRect(px + pw * 0.25, py + ph * 0.8, pw * 0.2, ph * 0.2); // left leg
+            ctx.fillRect(px + pw * 0.55, py + ph * 0.8, pw * 0.2, ph * 0.2); // right leg
+            
+            // Head (skin tone)
+            ctx.fillStyle = '#FFB366';
+            ctx.fillRect(px + pw * 0.25, py, pw * 0.5, ph * 0.35);
+            
+            // Helmet/hair (darker red)
+            ctx.fillStyle = '#AA0000';
+            ctx.fillRect(px + pw * 0.2, py - ph * 0.1, pw * 0.6, ph * 0.2);
+            
+            // Eyes
+            ctx.fillStyle = 'white';
+            ctx.fillRect(px + pw * 0.3, py + ph * 0.1, pw * 0.15, ph * 0.1);
+            ctx.fillRect(px + pw * 0.55, py + ph * 0.1, pw * 0.15, ph * 0.1);
+            ctx.fillStyle = 'black';
+            ctx.fillRect(px + pw * 0.32, py + ph * 0.12, pw * 0.08, ph * 0.06);
+            ctx.fillRect(px + pw * 0.6, py + ph * 0.12, pw * 0.08, ph * 0.06);
+            
+            // BIG YELLOW STAR on chest
+            ctx.fillStyle = '#FFFF00';
+            ctx.font = `bold ${Math.floor(pw * 0.4)}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = '#FFD700';
+            ctx.lineWidth = 2;
+            ctx.strokeText('★', px + pw/2, py + ph * 0.55);
+            ctx.fillText('★', px + pw/2, py + ph * 0.55);
+            
+            // Belt (red to match costume)
+            ctx.fillStyle = '#AA0000';
+            ctx.fillRect(px + pw * 0.2, py + ph * 0.7, pw * 0.6, ph * 0.08);
+            
+            // Gloves (red)
+            ctx.fillStyle = '#CC0000';
+            ctx.fillRect(px - pw * 0.05, py + ph * 0.6, pw * 0.25, ph * 0.15); // left glove
+            ctx.fillRect(px + pw * 0.8, py + ph * 0.6, pw * 0.25, ph * 0.15); // right glove
+            
+            // Boots (darker red)
+            ctx.fillStyle = '#AA0000';
+            ctx.fillRect(px + pw * 0.2, py + ph * 0.95, pw * 0.25, ph * 0.1); // left boot
+            ctx.fillRect(px + pw * 0.55, py + ph * 0.95, pw * 0.25, ph * 0.1); // right boot
+        }
+
+        function drawPlatforms() {
+            for (let platform of platforms) {
+                if (platform.type === 'goal') {
+                    // Flag pole
+                    ctx.fillStyle = '#8B4513';
+                    ctx.fillRect(platform.x - camera.x, platform.y - camera.y, platform.width, platform.height);
+                    
+                    // Flag
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fillRect(platform.x - camera.x + platform.width, platform.y - camera.y, 40, 30);
+                    ctx.fillStyle = 'white';
+                    ctx.font = '12px Arial';
+                    ctx.fillText('WIN', platform.x - camera.x + platform.width + 5, platform.y - camera.y + 20);
+                } else if (platform.type === 'ground') {
+                    ctx.fillStyle = '#8B4513';
+                    ctx.fillRect(platform.x - camera.x, platform.y - camera.y, platform.width, platform.height);
+                    ctx.fillStyle = '#654321';
+                    ctx.fillRect(platform.x - camera.x + 2, platform.y - camera.y + 2, platform.width - 4, platform.height - 4);
+                } else {
+                    ctx.fillStyle = '#32CD32';
+                    ctx.fillRect(platform.x - camera.x, platform.y - camera.y, platform.width, platform.height);
+                    ctx.fillStyle = '#228B22';
+                    ctx.fillRect(platform.x - camera.x + 2, platform.y - camera.y + 2, platform.width - 4, platform.height - 4);
+                }
+            }
+        }
+
+        function drawEnemies() {
+            for (let enemy of enemies) {
+                if (!enemy.alive) continue;
+                
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(enemy.x - camera.x, enemy.y - camera.y, enemy.width, enemy.height);
+                
+                // Eyes
+                ctx.fillStyle = 'red';
+                ctx.fillRect(enemy.x - camera.x + 5, enemy.y - camera.y + 8, 6, 6);
+                ctx.fillRect(enemy.x - camera.x + 21, enemy.y - camera.y + 8, 6, 6);
+            }
+        }
+
+        function drawCoins() {
+            for (let coin of coins) {
+                if (coin.collected) continue;
+                
+                ctx.save();
+                ctx.translate(coin.x - camera.x + coin.width/2, coin.y - camera.y + coin.height/2);
+                ctx.scale(Math.cos(coin.animFrame), 1);
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(-coin.width/2, -coin.height/2, coin.width, coin.height);
+                ctx.fillStyle = '#FFA500';
+                ctx.fillRect(-coin.width/2 + 3, -coin.height/2 + 3, coin.width - 6, coin.height - 6);
+                ctx.restore();
+            }
+        }
+
+        function drawPipes() {
+            for (let pipe of pipes) {
+                ctx.fillStyle = '#228B22';
+                ctx.fillRect(pipe.x - camera.x, pipe.y - camera.y, pipe.width, pipe.height);
+                ctx.fillStyle = '#32CD32';
+                ctx.fillRect(pipe.x - camera.x + 5, pipe.y - camera.y + 5, pipe.width - 10, pipe.height - 10);
+                
+                // Pipe top
+                ctx.fillStyle = '#228B22';
+                ctx.fillRect(pipe.x - camera.x - 5, pipe.y - camera.y - 10, pipe.width + 10, 20);
+            }
+        }
+
+        function drawQuestionBlocks() {
+            for (let block of questionBlocks) {
+                if (block.active) {
+                    ctx.fillStyle = '#FFD700';
+                    ctx.fillRect(block.x - camera.x, block.y - camera.y, block.width, block.height);
+                    ctx.fillStyle = 'white';
+                    ctx.font = '20px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('?', block.x - camera.x + block.width/2, block.y - camera.y + 22);
+                } else {
+                    ctx.fillStyle = '#8B4513';
+                    ctx.fillRect(block.x - camera.x, block.y - camera.y, block.width, block.height);
+                }
+            }
+        }
+
+        function drawMushrooms() {
+            for (let mushroom of mushrooms) {
+                ctx.fillStyle = '#ff6b6b';
+                ctx.fillRect(mushroom.x - camera.x, mushroom.y - camera.y, mushroom.width, mushroom.height);
+                ctx.fillStyle = 'white';
+                for (let i = 0; i < 4; i++) {
+                    ctx.fillRect(mushroom.x - camera.x + 5 + i * 6, mushroom.y - camera.y + 5, 4, 4);
+                }
+            }
+        }
+
+        function drawBullets() {
+            ctx.fillStyle = '#ffff00';
+            for (let bullet of bullets) {
+                ctx.fillRect(bullet.x - camera.x, bullet.y - camera.y, bullet.width, bullet.height);
+            }
+        }
+
+        function drawParticles() {
+            for (let particle of particles) {
+                ctx.globalAlpha = particle.life / 30;
+                ctx.fillStyle = particle.color;
+                ctx.fillRect(particle.x - camera.x, particle.y - camera.y, 3, 3);
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function resetGame() {
+            score = 0;
+            lives = 3;
+            player.x = 100;
+            player.y = 400;
+            player.vx = 0;
+            player.vy = 0;
+            player.powered = false;
+            player.width = 48;
+            player.height = 48;
+            camera.x = 0;
+            camera.y = 0;
+            
+            // Reset game objects
+            enemies.length = 0;
+            coins.length = 0;
+            pipes.length = 0;
+            questionBlocks.length = 0;
+            mushrooms.length = 0;
+            bullets.length = 0;
+            particles.length = 0;
+            platforms.length = 0;
+            
+            createLevel();
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Update
+            updatePlayer();
+            updateEnemies();
+            updateMushrooms();
+            updateBullets();
+            updateParticles();
+            updateCoins();
+            
+            // Draw
+            drawPlatforms();
+            drawPipes();
+            drawQuestionBlocks();
+            drawCoins();
+            drawMushrooms();
+            drawEnemies();
+            drawBullets();
+            drawParticles();
+            drawPlayer();
+            
+            // Update UI
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = lives;
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize game
+        createLevel();
+        gameLoop();
+    </script>
+</body>
+</html>
